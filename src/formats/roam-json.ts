@@ -561,12 +561,10 @@ export class RoamJSONImporter extends FormatImporter {
 					chainDepth++;
 				}
 
-				// the source block string needs to be stripped of any page syntax or the alias won't work
+				// Resolved text as plain text + small link to source
 				let strippedSourceBlockString = resolvedText.replace(/\[\[|\]\]/g, '');
-				// create the obsidian alias — strip leading slashes from graphFolder
-				// so [[CP2/Page#^uid|alias]] not [[//CP2/Page#^uid|alias]]
 				const linkFolder = graphFolder.replace(/^\/+/, '');
-				let processedBlock = `[[${linkFolder}/${sourceBlock.pageName}#^${sourceBlockUID}|${strippedSourceBlockString}]]`;
+				let processedBlock = `${strippedSourceBlockString} [[${linkFolder}/${sourceBlock.pageName}#^${sourceBlockUID}|↗]]`;
 				// Modify the source block markdown page asynchronously so the new obsidian alias points to something
 				await this.modifySourceBlockString(markdownPages, sourceBlock, graphFolder, sourceBlockUID);
 
