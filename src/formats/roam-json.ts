@@ -19,6 +19,43 @@ const roamTableRe = /^\{\{(\[\[)?table(\]\])?\}\}$/i;
 const codeBlockLangs = ['clojure', 'css', 'elixir', 'html', 'plain text', 'python', 'ruby', 'swift', 'typescript', 'jsx', 'yaml', 'json', 'json-ld', 'rust', 'r', 'shell', 'php', 'java', 'c#', 'c', 'c\\+\\+', 'objective-c', 'go', 'kotlin', 'sql', 'haskell', 'scala', 'commonlisp', 'solidity', 'julia', 'sparql', 'turtle', 'lua', 'dart', 'latex', 'markdown', 'xml', 'toml', 'vb', 'vbscript', 'javascript'];
 const codeBlockLangRe = new RegExp('```(' + codeBlockLangs.join('|') + ')\\n', 'gi');
 
+/**
+ * Flatten nested [[ ]] inside page references.
+ * [[6 human needs [[Tony Robbins]]]] → [[6 human needs <Tony Robbins>]]
+ * Inner [[ becomes < and inner ]] becomes > when depth > 1.
+ */
+function flattenNestedBrackets(text: string): string {
+	let result = '';
+	let depth = 0;
+	for (let i = 0; i < text.length; i++) {
+		if (text[i] === '[' && text[i + 1] === '[') {
+			if (depth === 0) {
+				result += '[[';
+			}
+			else {
+				result += '<';
+			}
+			depth++;
+			i++; // skip second [
+		}
+		else if (text[i] === ']' && text[i + 1] === ']') {
+			depth--;
+			if (depth === 0) {
+				result += ']]';
+			}
+			else {
+				if (depth < 0) depth = 0;
+				result += '>';
+			}
+			i++; // skip second ]
+		}
+		else {
+			result += text[i];
+		}
+	}
+	return result;
+}
+
 export class RoamJSONImporter extends FormatImporter {
 	downloadAttachments: boolean = false;
 	progress: ImportContext;
@@ -106,7 +143,7 @@ export class RoamJSONImporter extends FormatImporter {
 			for (let index in allPages) {
 				const pageData = allPages[index];
 
-				let pageName = convertDateString(sanitizeFileNameKeepPath(pageData.title), this.userDNPFormat).trim();
+				let pageName = convertDateString(sanitizeFileNameKeepPath(pageData.title), this.userDNPFormat).replace(/\//g, '_').trim();
 				if (pageName === '') {
 					progress.reportFailed(pageData.uid, 'Title is empty');
 					console.error('Cannot import data with an empty title', pageData);
@@ -221,7 +258,7 @@ export class RoamJSONImporter extends FormatImporter {
 				}
 
 				const info = {
-					pageName: sanitizeFileNameKeepPath(page.title),
+					pageName: sanitizeFileNameKeepPath(page.title).replace(/\//g, '_'),
 					blockString: block.string,
 				};
 
@@ -250,7 +287,7 @@ export class RoamJSONImporter extends FormatImporter {
 		return [blockLocations, toPostProcessblockLocations];
 	}
 
-	private async roamMarkupScrubber(graphFolder: string, attachmentsFolder: string, blockText: string, skipDownload: boolean = false): Promise<string> {
+	private async roamMarkupScrubber(_graphFolder: string, attachmentsFolder: string, blockText: string, skipDownload: boolean = false): Promise<string> {
 		// Strip language tags from code blocks (```javascript\n → ```\n)
 		blockText = blockText.replace(codeBlockLangRe, '```\n');
 		// Normalize code fences: ensure closing ``` is on its own line
@@ -265,13 +302,18 @@ export class RoamJSONImporter extends FormatImporter {
 			return '---';
 		} // Horizontal line in markup, replace it with MD
 
+		// Flatten nested [[...[[inner]]...]] → [[...<inner>...]]
+		blockText = flattenNestedBrackets(blockText);
+
+		// Convert Roam tags to page links: #[[tag]] → [[tag]], #tag → [[tag]]
+		// Skip single-character tags (e.g. #a, #1)
+		blockText = blockText.replace(/#\[\[(.+?)\]\]/g, '[[$1]]');
+		blockText = blockText.replace(/#([^\s\[\]#]{2,})/g, '[[$1]]');
+
 		//sanitize [[page names]]
 		//check for roam DNP and convert to obsidian DNP
-		blockText = blockText.replace(/\[\[(.*?)\]\]/g, (match, group1) => `[[${convertDateString(sanitizeFileNameKeepPath(group1), this.userDNPFormat)}]]`);
-
-		// Regular expression to find nested pages [[SOME/TEXT]]     
-		// Replace each match with an Obsidian alias [[Artificial Intelligence|AI]]
-		blockText = blockText.replace(/\[\[(.*\/.*)\]\]/g, (_, group1) => `[[${graphFolder}/${group1}|${group1}]]`);
+		// Replace / with _ in page names to avoid subfolder creation that breaks backlinks
+		blockText = blockText.replace(/\[\[(.*?)\]\]/g, (_, group1) => `[[${convertDateString(sanitizeFileNameKeepPath(group1), this.userDNPFormat).replace(/\//g, '_')}]]`);
 		// regular block alias
 		blockText = blockText.replace(/\[.+?\]\((\(.+?\)\))\)/g, '$1');
 		// page alias
@@ -280,16 +322,17 @@ export class RoamJSONImporter extends FormatImporter {
 		blockText = blockText.replace(/\[\[>\]\]/g, '>');
 		blockText = blockText.replace(/{{TODO}}|{{\[\[TODO\]\]}}/g, '[ ]');
 		blockText = blockText.replace(/{{DONE}}|{{\[\[DONE\]\]}}/g, '[x]');
-		blockText = blockText.replace('::', ':'); // Attributes::
+		// Keep Roam attributes as-is (key:: value) for Obsidian Properties compatibility
 
 		blockText = blockText.replace(/{{.*?\bvideo\b.*?(\bhttp.*?\byoutu.*?)}}/g, '![]($1)'); // youtube embeds
 		blockText = blockText.replace(/(https?:\/\/twitter\.com\/(?:#!\/)?\w+\/status\/\d+(?:\?[\w=&-]+)?)/g, '![]($1)'); // twitter embeds
 		blockText = blockText.replace(/\_\_(.+?)\_\_/g, '*$1*'); // __ __ itallic
 		blockText = blockText.replace(/\^\^(.+?)\^\^/g, '==$1=='); // ^^ ^^ highlight
 
-		// block and page embeds {{embed: ((asdf))}} {{[[embed]]: [[asadf]]}}
+		// block embeds {{embed: ((asdf))}} — keep as block ref for post-process resolution
 		blockText = blockText.replace(/{{\[{0,2}embed.*?(\(\(.*?\)\)).*?}}/g, '$1');
-		blockText = blockText.replace(/{{\[{0,2}embed.*?(\[\[.*?\]\]).*?}}/g, '$1');
+		// page embeds {{[[embed]]: [[page]]}} → ![[page]] (Obsidian transclusion)
+		blockText = blockText.replace(/{{\[{0,2}embed.*?\[\[(.*?)\]\].*?}}/g, '![[$1]]');
 		// download files uploaded to Roam
 		if (this.downloadAttachments && !skipDownload) {
 			if (blockText.includes('firebasestorage')) {
@@ -498,8 +541,21 @@ export class RoamJSONImporter extends FormatImporter {
 					continue;
 				}
 
+				// Follow block ref chains: if the source block's text is itself a ((ref)),
+				// resolve it iteratively until we reach actual content (max 10 depth)
+				let resolvedText = sourceBlock.blockString;
+				let chainDepth = 0;
+				while (chainDepth < 10) {
+					const innerRef = resolvedText.match(/^\(\((.+?)\)\)$/);
+					if (!innerRef) break;
+					const innerBlock = blockLocations.get(innerRef[1]);
+					if (!innerBlock) break;
+					resolvedText = innerBlock.blockString;
+					chainDepth++;
+				}
+
 				// the source block string needs to be stripped of any page syntax or the alias won't work
-				let strippedSourceBlockString = sourceBlock.blockString.replace(/\[\[|\]\]/g, '');
+				let strippedSourceBlockString = resolvedText.replace(/\[\[|\]\]/g, '');
 				// create the obsidian alias []()
 				let processedBlock = `[[${graphFolder}/${sourceBlock.pageName}#^${sourceBlockUID}|${strippedSourceBlockString}]]`;
 				// Modify the source block markdown page asynchronously so the new obsidian alias points to something
