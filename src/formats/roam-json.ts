@@ -400,7 +400,7 @@ export class RoamJSONImporter extends FormatImporter {
 				const prefix = json.heading ? '#'.repeat(json.heading) + ' ' : '';
 				const scrubbed = await this.roamMarkupScrubber(graphFolder, attachmentsFolder, json.string);
 				const linePrefix = isChild ? indent + '* ' : indent;
-				const continuationIndent = isChild ? indent + '  ' : indent;
+				const continuationIndent = isChild ? indent + '    ' : indent;
 				const indented = scrubbed.contains('\n')
 					? scrubbed.split('\n').map((line, i) => i === 0 ? line : continuationIndent + line).join('\n')
 					: scrubbed;
@@ -409,7 +409,7 @@ export class RoamJSONImporter extends FormatImporter {
 
 			if (json.children) {
 				for (const child of json.children) {
-					markdown.push(await this.jsonToMarkdown(graphFolder, attachmentsFolder, child, indent + '  ', true, '', this.oldestTimestamp, this.newestTimestamp));
+					markdown.push(await this.jsonToMarkdown(graphFolder, attachmentsFolder, child, indent + '    ', true, '', this.oldestTimestamp, this.newestTimestamp));
 				}
 			}
 		}
