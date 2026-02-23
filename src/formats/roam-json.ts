@@ -187,7 +187,7 @@ export class RoamJSONImporter extends FormatImporter {
 				if (callingBlockMarkdown) {
 					let lines = callingBlockMarkdown.split('\n');
 
-					let index = lines.findIndex((item: string) => item.contains('* ' + callingBlockStringScrubbed));
+					let index = lines.findIndex((item: string) => item.contains('- ' + callingBlockStringScrubbed));
 					if (index !== -1) {
 						lines[index] = lines[index].replace(callingBlockStringScrubbed, newCallingBlockReferences);
 					}
@@ -399,8 +399,8 @@ export class RoamJSONImporter extends FormatImporter {
 			if ('string' in json && json.string) {
 				const prefix = json.heading ? '#'.repeat(json.heading) + ' ' : '';
 				const scrubbed = await this.roamMarkupScrubber(graphFolder, attachmentsFolder, json.string);
-				const linePrefix = isChild ? indent + '* ' : indent;
-				const continuationIndent = isChild ? indent + '    ' : indent;
+				const linePrefix = isChild ? indent + '- ' : indent;
+				const continuationIndent = isChild ? indent + '\t' : indent;
 				const indented = scrubbed.contains('\n')
 					? scrubbed.split('\n').map((line, i) => i === 0 ? line : continuationIndent + line).join('\n')
 					: scrubbed;
@@ -409,7 +409,7 @@ export class RoamJSONImporter extends FormatImporter {
 
 			if (json.children) {
 				for (const child of json.children) {
-					markdown.push(await this.jsonToMarkdown(graphFolder, attachmentsFolder, child, indent + '    ', true, '', this.oldestTimestamp, this.newestTimestamp));
+					markdown.push(await this.jsonToMarkdown(graphFolder, attachmentsFolder, child, indent + '\t', true, '', this.oldestTimestamp, this.newestTimestamp));
 				}
 			}
 		}
@@ -504,7 +504,7 @@ export class RoamJSONImporter extends FormatImporter {
 				let lines = markdown.split('\n');
 
 				// Edit the specific line, for example, the 5th line.
-				let index = lines.findIndex((item: string) => item.contains('* ' + sourceBlock.blockString));
+				let index = lines.findIndex((item: string) => item.contains('- ' + sourceBlock.blockString));
 				if (index !== -1) {
 					let newSourceBlockString = sourceBlock.blockString + ' ^' + sourceBlockUID;
 
