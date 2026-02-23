@@ -305,10 +305,16 @@ export class RoamJSONImporter extends FormatImporter {
 		// Flatten nested [[...[[inner]]...]] → [[...<inner>...]]
 		blockText = flattenNestedBrackets(blockText);
 
+		// Strip Roam color syntax: #c:COLOR (e.g. #c:green, #c:red) — formatting, not tags
+		blockText = blockText.replace(/#c:\w+/g, '');
+
 		// Convert Roam tags to page links: #[[tag]] → [[tag]], #tag → [[tag]]
-		// Skip single-character tags (e.g. #a, #1)
+		// Skip single visual characters (emoji with variation selectors count as 1)
 		blockText = blockText.replace(/#\[\[(.+?)\]\]/g, '[[$1]]');
-		blockText = blockText.replace(/#([^\s\[\]#]{2,})/g, '[[$1]]');
+		blockText = blockText.replace(/#([^\s\[\]#]+)/g, (match, tag) => {
+			const visualLen = [...tag].filter(c => c !== '\uFE0F' && c !== '\uFE0E' && c !== '\u200D').length;
+			return visualLen >= 2 ? `[[${tag}]]` : match;
+		});
 
 		//sanitize [[page names]]
 		//check for roam DNP and convert to obsidian DNP
