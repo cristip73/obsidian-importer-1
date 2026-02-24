@@ -561,8 +561,17 @@ export class RoamJSONImporter extends FormatImporter {
 					chainDepth++;
 				}
 
-				// Resolved text as plain text + small link to source
-				let strippedSourceBlockString = resolvedText.replace(/\[\[|\]\]/g, '');
+				// Clean Roam tag syntax before converting to plain text
+				// Strip color syntax (#c:green etc.)
+				let cleanedText = resolvedText.replace(/#c:\w+/g, '');
+				// Convert #[[tag]] → [[tag]], #tag → [[tag]]
+				cleanedText = cleanedText.replace(/#\[\[(.+?)\]\]/g, '[[$1]]');
+				cleanedText = cleanedText.replace(/#([^\s\[\]#]+)/g, (match, tag) => {
+					const visualLen = [...tag].filter(c => c !== '\uFE0F' && c !== '\uFE0E' && c !== '\u200D').length;
+					return visualLen >= 2 ? `[[${tag}]]` : match;
+				});
+				// Strip [[ and ]] for plain text display
+				let strippedSourceBlockString = cleanedText.replace(/\[\[|\]\]/g, '');
 				const linkFolder = graphFolder.replace(/^\/+/, '');
 				let processedBlock = `${strippedSourceBlockString} [[${linkFolder}/${sourceBlock.pageName}#^${sourceBlockUID}|↗]]`;
 				// Modify the source block markdown page asynchronously so the new obsidian alias points to something

@@ -29,3 +29,4 @@ data.json
 # Local docs
 _DOCS
 _gpt5_docs
+.mcp.json
